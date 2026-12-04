@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>班主任工作台</title>
+<link rel="icon" href="app-icon.ico">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-skin="s07">
+<div class="app" id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">班</div>
+      <div class="brand-text">
+        <div class="brand-title">班主任工作台</div>
+        <div class="brand-sub" id="brandSub">环境2501</div>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav"></nav>
+
+    <div class="sidebar-foot">
+      <div class="foot-row"><span id="teacherFoot">张艺宁</span></div>
+      <div class="foot-row dim" id="saveTip">数据已保存</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumb" id="crumb">工作台首页</div>
+      <div class="topbar-right">
+        <div class="class-switch" id="classSwitch" title="切换班级">
+          <span class="cs-label">班级</span>
+          <span class="cs-name" id="className">—</span>
+          <span class="cs-caret">▾</span>
+          <div class="cs-menu" id="classMenu"></div>
+        </div>
+        <span class="date-chip" id="dateChip"></span>
+        <button class="btn ghost" id="btnBackup" title="立即备份">备份</button>
+      </div>
+    </header>
+    <div class="page" id="page"></div>
+  </main>
+</div>
+
+<div class="modal-root" id="modalRoot"></div>
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
