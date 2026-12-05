@@ -18,7 +18,7 @@ import winreg
 APP_NAME = '班主任工作台'
 EXE_NAME = '班主任工作台.exe'
 INSTALLER_NAME = '班主任工作台_安装包.exe'
-APP_VERSION = '1.3.0'
+APP_VERSION = '1.3.3'
 PUBLISHER = '班主任工作台'
 LOCAL = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
 DEFAULT_DIR = os.path.join(LOCAL, 'Programs', APP_NAME)
