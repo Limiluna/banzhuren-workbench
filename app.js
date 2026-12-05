@@ -2519,6 +2519,12 @@ PAGES.settings = function () {
   </div>
 
   <div class="card">
+    <div class="card-head"><div class="card-title">🎨 界面风格</div><div class="card-sub">切换立即生效，不影响任何数据</div></div>
+    ${skinCardsHTML()}
+    <p class="help mt12">皮肤只改变颜色、圆角与字体，功能完全一样。选择会随「工作台数据」一起保存，换电脑也不会丢。</p>
+  </div>
+
+  <div class="card">
     <div class="card-head"><div class="card-title">🏫 班级管理</div></div>
     <p class="help mb12">每个班级的学生、考勤、座位、值日都是独立的一套资料。切换班级不会互相影响。</p>
     <div class="tbl-wrap"><table class="tbl">
@@ -2659,6 +2665,57 @@ async function openExportFolder() {
 }
 
 /* ==========================================================
+   皮肤（界面风格）
+   ----------------------------------------------------------
+   数据只存 settings.skin 一个字段，切换后随其它设置一起保存，
+   换电脑拷走「工作台数据」皮肤也跟着走。
+   ========================================================== */
+const SKINS = [
+  { id: 's07', name: '莫兰迪柔和', tip: '默认 · 低饱和', sw: ['#F5F3F0', '#8DA1B9', '#C9A9A6', '#D6C6B0'] },
+  { id: 's05', name: '杂志编辑', tip: '黑白红 · 无圆角', sw: ['#FFFFFF', '#111111', '#D62828', '#E6E6E6'] },
+  { id: 's18', name: '奶油甜心', tip: '粉橘 · 大圆角', sw: ['#FFF6F1', '#FF6B9D', '#FFC861', '#57C98A'] },
+  { id: 's03', name: '纸质手账', tip: '墨绿 · 米黄纸', sw: ['#FAF6ED', '#4A6B4F', '#B9A071', '#B08A86'] },
+  { id: 's09', name: '森野绿', tip: '生长 · 清爽绿', sw: ['#F3F6F1', '#2F7D4F', '#B08968', '#B25B4E'] },
+  { id: 's22', name: '熊猫办公', tip: '黑白 · 高对比', sw: ['#F4F4F5', '#1A1A1A', '#2F9E5C', '#D64545'] },
+  { id: 's10', name: '云端粉蓝', tip: '渐变 · 毛玻璃', sw: ['#FDF4F8', '#E88FB0', '#A9C8EE', '#8FC9A8'] },
+  { id: 's30', name: '夜自习', tip: '深色 · 护眼', sw: ['#1B1F24', '#6F9BD1', '#6FB58A', '#C2A878'] },
+];
+
+function currentSkin() {
+  return (S && S.settings && S.settings.skin) || 's07';
+}
+
+function applySkin(id) {
+  const ok = SKINS.some(k => k.id === id) ? id : 's07';
+  document.body.setAttribute('data-skin', ok);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', ok === 's30' ? '#1B1F24' : '#FFFFFF');
+}
+
+function setSkin(id) {
+  if (!S.settings) S.settings = {};
+  if (S.settings.skin === id) return;
+  S.settings.skin = id;
+  applySkin(id);
+  renderPage();
+  save(true);
+  toast('已切换到「' + (SKINS.find(k => k.id === id) || {}).name + '」');
+}
+
+function skinCardsHTML() {
+  const curSkin = currentSkin();
+  return '<div class="skin-grid">' + SKINS.map(k =>
+    '<div class="skin-card ' + (k.id === curSkin ? 'on' : '') + '" onclick="setSkin(\'' + k.id + '\')">' +
+    (k.id === curSkin ? '<span class="skin-tick">✓</span>' : '') +
+    '<div class="skin-sw" style="background:' + k.sw[0] + '">' +
+    k.sw.slice(1).map(c => '<i style="background:' + c + '"></i>').join('') +
+    '</div>' +
+    '<div class="skin-nm"><span>' + esc(k.name) + '</span></div>' +
+    '<div class="help" style="font-size:11px;margin-top:1px">' + esc(k.tip) + '</div>' +
+    '</div>').join('') + '</div>';
+}
+
+/* ==========================================================
    启动
    ========================================================== */
 async function boot() {
@@ -2672,6 +2729,7 @@ async function boot() {
       '<span style="font-size:12px">请关闭后重新双击运行程序。' + esc(e.message) + '</span></div></div>';
     return;
   }
+  applySkin(currentSkin());
   $('#brandSub').textContent = (S.settings && S.settings.className) || '';
   $('#teacherFoot').textContent = (S.settings && S.settings.teacher) || '';
   renderClassSwitch();
