@@ -15,7 +15,7 @@ import traceback
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, unquote
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.3"
 PORT = 8323
 
 FROZEN = getattr(sys, "frozen", False)
@@ -30,6 +30,52 @@ CURRENT_FILE = os.path.join(DATA_DIR, "current.txt")
 DATA_FILE = os.path.join(DATA_DIR, "data.json")   # 仅用于旧数据迁移
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 LOG_FILE = os.path.join(DATA_DIR, "运行日志.txt")
+
+# ---------------- 子进程：一律静默，不弹任何黑色控制台 ----------------
+CREATE_NO_WINDOW = 0x08000000
+DETACHED_PROCESS = 0x00000008
+_NO_WIN = CREATE_NO_WINDOW | DETACHED_PROCESS
+
+
+def cache_dir():
+    """更新缓存放在 LOCALAPPDATA，绝不能放进「工作台数据」。
+
+    原因：本机开了 Windows Defender 的「受控文件夹访问」，
+    Documents 是被保护的目录，pythonw/exe 往里面建目录会被直接拒绝
+    （事件日志 1123：blocked from modifying ...Documents... by Controlled Folder Access）。
+    """
+    base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    d = os.path.join(base, '班主任工作台', '更新缓存')
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        d = os.path.join(os.environ.get('TEMP') or '.', '班主任工作台_更新缓存')
+        try:
+            os.makedirs(d, exist_ok=True)
+        except Exception:
+            pass
+    return d
+
+
+def open_url(url):
+    """用系统默认程序打开网址/文件，全程不弹控制台。"""
+    try:
+        if sys.platform.startswith('win'):
+            os.startfile(url)
+        else:
+            subprocess.Popen(['open', url], creationflags=0)
+        return True
+    except Exception:
+        pass
+    try:
+        subprocess.Popen(['cmd', '/c', 'start', '', url], shell=False,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, creationflags=_NO_WIN)
+        return True
+    except Exception:
+        return False
+
+
 
 DEFAULT_GLOBAL = {
     "settings": {
@@ -1173,13 +1219,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"ok": True})
             if path == "/api/open-folder":
                 target = body.get("dir") or downloads_dir()
-                try:
-                    if sys.platform.startswith("win"):
-                        os.startfile(target)
-                    else:
-                        subprocess.Popen(["open", target])
-                except Exception:
-                    pass
+                open_url(target)
                 return self._json({"ok": True, "dir": target})
             if path == "/api/update/check":
                 import update as _upd
@@ -1192,7 +1232,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not asset.get("url") and not asset.get("api_url"):
                     return self._json({"ok": False, "error": "没有可下载的安装包"}, 400)
                 try:
-                    dst, size = _upd.download(asset, os.path.join(DATA_DIR, "更新缓存"))
+                    dst, size = _upd.download(asset, cache_dir())
                     return self._json({"ok": True, "path": dst, "size": size})
                 except Exception as e:
                     return self._json({"ok": False, "error": str(e)}, 500)
@@ -1210,12 +1250,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"ok": True, "message": "程序即将关闭并自动安装新版，数据不会丢失"})
 
             if path == "/api/update/open-page":
-                try:
-                    subprocess.Popen(["cmd", "/c", "start", "", body.get("url") or
-                                      "https://github.com/Limiluna/banzhuren-workbench/releases"],
-                                     creationflags=0x08000000)
-                except Exception:
-                    pass
+                open_url(body.get("url") or
+                         "https://github.com/Limiluna/banzhuren-workbench/releases")
                 return self._json({"ok": True})
 
             if path == "/api/quit":
@@ -1377,14 +1413,7 @@ def main():
             os._exit(0)
         except Exception:
             log("pywebview 开窗失败，回退浏览器：" + traceback.format_exc())
-        try:
-            subprocess.Popen(["cmd", "/c", "start", "msedge", "--app=%s" % url,
-                              "--window-size=1400,900"])
-        except Exception:
-            try:
-                subprocess.Popen(["cmd", "/c", "start", url])
-            except Exception:
-                pass
+        open_url(url)
     try:
         while True:
             time.sleep(1)
