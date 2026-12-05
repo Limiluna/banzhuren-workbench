@@ -132,9 +132,37 @@ def check(repo=REPO, local_version='0.0.0'):
 
 
 # ---------------------------------------------------------------- 下载
-def download(asset, save_dir, progress=None):
-    """下载安装包到 save_dir，返回 (本地路径, 字节数)。"""
-    urls = [u for u in [asset.get('url'), asset.get('api_url')] if u]
+# 国内直连 github.com 的 Release 附件常被限速到 20-40 KB/s（实测 34MB 要 15 分钟），
+# 所以先走加速镜像，再回退官方地址。镜像只是转发同一个 URL，文件内容一致。
+MIRRORS = [
+    'https://ghfast.top/',          # 实测 ~1.3 MB/s
+    'https://gh-proxy.com/',        # 实测 ~110 KB/s，备用
+]
+
+
+def _candidate_urls(asset):
+    """返回 (显示名, 下载地址列表)，镜像在前、官方在后。"""
+    official = asset.get('url') or ''
+    api_url = asset.get('api_url') or ''
+    urls = []
+    if official.startswith('https://github.com/'):
+        for m in MIRRORS:
+            urls.append(m + official)
+    if official:
+        urls.append(official)
+    if api_url:
+        urls.append(api_url)     # api_url 需要令牌，放最后兜底
+    return urls
+
+
+def download(asset, save_dir, progress=None, chunk=256 * 1024):
+    """下载安装包到 save_dir，返回 (本地路径, 字节数)。
+
+    - 先试镜像，再试官方地址
+    - 每个地址最多重试 3 次，支持 Range 断点续传
+    - 全部失败才报错
+    """
+    urls = _candidate_urls(asset)
     if not urls:
         raise RuntimeError('该版本没有附带安装包')
     name = asset.get('name') or '班主任工作台_安装包.exe'
@@ -143,42 +171,63 @@ def download(asset, save_dir, progress=None):
     os.makedirs(save_dir, exist_ok=True)
     dst = os.path.join(save_dir, name)
     tmp = dst + '.part'
+    expect = int(asset.get('size') or 0)
 
-    err = None
+    def _once(url):
+        have = os.path.getsize(tmp) if os.path.exists(tmp) else 0
+        hdr = {'Accept': 'application/octet-stream'}
+        if have and expect and have < expect:
+            hdr['Range'] = 'bytes=%d-' % have
+        elif have:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+            have = 0
+        req = urllib.request.Request(url, headers=_headers(hdr))
+        with _open(req, timeout=45) as r:
+            if have and r.status != 206:
+                have = 0      # 服务端不支持续传，从头来
+            mode = 'ab' if have else 'wb'
+            done = have
+            with open(tmp, mode) as f:
+                while True:
+                    data = r.read(chunk)
+                    if not data:
+                        break
+                    f.write(data)
+                    done += len(data)
+                    if progress and expect:
+                        progress(done, expect)
+        size = os.path.getsize(tmp)
+        if expect and size != expect:
+            raise RuntimeError('大小不符（%d/%d）' % (size, expect))
+        return size
+
+    errors = []
     for url in urls:
-        try:
-            req = urllib.request.Request(url, headers=_headers(
-                {'Accept': 'application/octet-stream'}))
-            with _open(req, timeout=60) as r:
-                total = int(r.headers.get('Content-Length') or 0)
-                done = 0
-                with open(tmp, 'wb') as f:
-                    while True:
-                        chunk = r.read(256 * 1024)
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        done += len(chunk)
-                        if progress and total:
-                            progress(done, total)
-                if total and done != total:
-                    raise RuntimeError('下载不完整（%d/%d）' % (done, total))
-            err = None
-            break
-        except Exception as e:
-            err = e
-            continue
-    if err is not None:
-        try:
-            os.path.exists(tmp) and os.remove(tmp)
-        except Exception:
-            pass
-        raise RuntimeError('下载安装包失败：%s' % err)
-
-    if os.path.exists(dst):
-        os.remove(dst)
-    os.replace(tmp, dst)
-    return dst, os.path.getsize(dst)
+        for attempt in range(3):
+            try:
+                size = _once(url)
+                if os.path.exists(dst):
+                    os.remove(dst)
+                os.replace(tmp, dst)
+                return dst, size
+            except urllib.error.HTTPError as e:
+                errors.append('%s → HTTP %d' % (url.split('/')[2], e.code))
+                if e.code in (401, 403, 404):
+                    break          # 该地址不可用，换下一个
+                import time as _t
+                _t.sleep(1)
+            except Exception as e:
+                errors.append('%s → %s' % (url.split('/')[2], e))
+                import time as _t
+                _t.sleep(1)
+    try:
+        os.path.exists(tmp) and os.remove(tmp)
+    except Exception:
+        pass
+    raise RuntimeError('下载安装包失败，请检查网络后重试。\n' + '\n'.join(errors[-4:]))
 
 
 # ---------------------------------------------------------------- 安装
@@ -225,5 +274,10 @@ def apply_install(installer_path, target_dir, exe_name='班主任工作台.exe',
 
     with open(os.path.join(work, '更新日志.txt'), 'a', encoding='utf-8') as f:
         f.write('准备安装：%s -> %s\n' % (installer_path, target_dir))
-    subprocess.Popen(['cmd', '/c', 'start', '', bat], shell=False,
-                     creationflags=0x08000000)
+    # 不再用 cmd /c start（它会另开一个黑色控制台窗口），
+    # 直接跑 bat 并加 CREATE_NO_WINDOW | DETACHED_PROCESS：
+    # 无窗口、且与本进程脱钩，主程序退出后批处理仍能继续装完。
+    subprocess.Popen(['cmd', '/c', bat], shell=False,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL,
+                     creationflags=0x08000000 | 0x00000008)
